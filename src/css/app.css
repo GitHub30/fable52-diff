@@ -644,6 +644,7 @@ select,
 }
 .ed textarea::placeholder {
   color: var(--muted);
+  font-family: var(--sans);
   opacity: 1;
 }
 .ed-f {
@@ -1590,7 +1591,14 @@ select,
 .hero h1 em {
   display: inline-block;
 }
-/* below-the-fold copy: skip its layout and paint until it scrolls into view */
+/* below-the-fold copy is revealed one section per frame after load (see the
+   inline head script); once revealed it is skipped again while off-screen */
+.js .content > section:not(.on),
+.js .ft:not(.on) {
+  content-visibility: hidden;
+  contain-intrinsic-block-size: 0px;
+  visibility: hidden;
+}
 .content > section,
 .ft {
   content-visibility: auto;

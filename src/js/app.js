@@ -200,10 +200,16 @@ function initFullscreen() {
   });
 }
 
-initDropdowns();
-initTheme();
-initLang();
-initFullscreen();
-initText();
-initTools();
-initPwa();
+// start-up is split into short tasks so the page stays responsive while it loads
+const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+(async () => {
+  initDropdowns();
+  initTheme();
+  initLang();
+  initFullscreen();
+  await pause();
+  initText();
+  await pause();
+  initTools();
+  initPwa();
+})();

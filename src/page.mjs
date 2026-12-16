@@ -117,8 +117,16 @@ function sprite() {
 
 // --------------------------------------------------------- head scripts ----
 
+// Applies the saved theme before first paint, then renders the below-the-fold
+// sections one per frame so the first layout only has to handle the tool itself.
 export const THEME_SCRIPT =
-  "(function(){try{var t=JSON.parse(localStorage.getItem('dl:theme'));if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}})();";
+  "(function(){var d=document,e=d.documentElement;" +
+  "try{var t=JSON.parse(localStorage.getItem('dl:theme'));if(t==='dark'||t==='light')e.dataset.theme=t}catch(x){}" +
+  "e.classList.add('js');" +
+  "d.addEventListener('DOMContentLoaded',function(){var s=d.querySelectorAll('.content>section,.ft'),i=0," +
+  "r=window.requestAnimationFrame||function(f){setTimeout(f,16)};" +
+  "(function n(){if(i<s.length){s[i++].classList.add('on');r(n)}else{var h=location.hash.slice(1),g=h&&d.getElementById(h);" +
+  "if(g&&g.closest('.content'))g.scrollIntoView()}})()})})();";
 
 // Root page only: send first-time visitors to their browser language.
 export const LANG_SCRIPT =

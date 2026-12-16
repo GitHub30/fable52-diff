@@ -44,3 +44,14 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 }
+/* CJK pages name CJK fonts first: starting from a Latin UI font makes the
+   browser look up a fallback for every glyph, which is slow to lay out. */
+:root:lang(ja) {
+  --sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif;
+}
+:root:lang(zh) {
+  --sans: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+:root:lang(ko) {
+  --sans: "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
