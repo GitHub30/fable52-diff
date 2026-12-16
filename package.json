@@ -1,0 +1,23 @@
+{
+  "name": "difflens",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DiffLens — free real-time diff checker for text, images, spreadsheets and folders. Static site + PWA.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs && node scripts/serve.mjs",
+    "serve": "node scripts/serve.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "deploy:worker": "node scripts/deploy-worker.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "pdfjs-dist": "^6.5.438",
+    "prismjs": "^1.30.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
