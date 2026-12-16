@@ -51,9 +51,13 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(301, { location: BASE });
       return res.end();
     }
-    if (!p.startsWith(BASE)) {
+    if (p === '/') {
       res.writeHead(302, { location: BASE });
       return res.end();
+    }
+    if (!p.startsWith(BASE)) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      return res.end('Not found');
     }
     const rel = path.normalize(p.slice(BASE.length)).replace(/^(\.\.[/\\])+/, '');
     let file = path.join(DIST, rel);

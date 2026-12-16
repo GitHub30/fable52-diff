@@ -311,7 +311,11 @@ async function run() {
   const hash = createHash('sha256');
   for (const p of precache) hash.update(p).update(await fs.readFile(path.join(DIST, p === './' ? 'index.html' : p.endsWith('/') ? p + 'index.html' : p)));
   const version = hash.digest('hex').slice(0, 12);
-  const sw = (await read('src/sw.js')).replace("'__VERSION__'", JSON.stringify(version)).replace('__PRECACHE__', JSON.stringify(precache));
+  const sw = (await read('src/sw.js'))
+    .replace(/^\/\/.*\n/gm, '')
+    .replaceAll("'__VERSION__'", JSON.stringify(version))
+    .replaceAll('__PRECACHE__', JSON.stringify(precache));
+  if (/__[A-Z]+__/.test(sw)) throw new Error('unresolved placeholder in sw.js');
   await write('sw.js', (await transform(sw, { minify: true, target: 'es2022' })).code);
 
   const files = await walk(DIST);

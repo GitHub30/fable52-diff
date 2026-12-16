@@ -1538,9 +1538,11 @@ select,
     border-radius: 0;
     overflow: visible;
   }
-  .ch {
+  .ch,
+  .content > section,
+  .ft {
     content-visibility: visible;
-    contain-intrinsic-size: none;
+    contain-intrinsic-block-size: none;
   }
   .r {
     break-inside: avoid;
@@ -1587,4 +1589,13 @@ select,
 }
 .hero h1 em {
   display: inline-block;
+}
+/* below-the-fold copy: skip its layout and paint until it scrolls into view */
+.content > section,
+.ft {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 520px;
+}
+.ft {
+  contain-intrinsic-block-size: auto 90px;
 }

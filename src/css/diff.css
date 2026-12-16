@@ -12,7 +12,7 @@
 }
 .ch {
   content-visibility: auto;
-  contain-intrinsic-size: auto 2400px;
+  contain-intrinsic-block-size: auto 2400px;
 }
 .r {
   display: grid;
