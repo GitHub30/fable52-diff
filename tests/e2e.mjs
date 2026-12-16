@@ -285,6 +285,21 @@ console.log('ai');
   await page.click('#ai .btn.ai');
   await page.waitForSelector('#ai-out .hint.warn');
   check('ai quota message offers own key', (await page.locator('#ai-out button').count()) === 1);
+  let sent = 0;
+  await page.unroute('**/v1/summarize');
+  await page.route('**/v1/summarize', (route) => {
+    sent++;
+    return route.fulfill({ status: 429, headers: { 'access-control-allow-origin': '*' }, body: '{}' });
+  });
+  await page.click('#btn-ai'); // close
+  await page.click('#btn-ai'); // open again
+  await page.reload({ waitUntil: 'networkidle' });
+  await setTexts(page, 'a\n', 'b\n');
+  await diffReady(page);
+  await page.click('#btn-ai');
+  await page.waitForTimeout(400);
+  check('ai panel never sends without pressing the button', sent === 0, String(sent));
+  check('ai button reports its state', (await page.getAttribute('#btn-ai', 'aria-expanded')) === 'true');
   check('ai: no unexpected console errors', errors.filter((e) => !/429/.test(e)).length === 0, errors.join(' | '));
   await ctx.close();
 }
@@ -316,6 +331,16 @@ console.log('other tools');
   check('table: changed cell', (await page.locator('#tool-tables .tbl td.c').count()) === 1);
   check('table: added and removed rows', (await page.locator('#tool-tables .tbl tr.a').count()) === 1 && (await page.locator('#tool-tables .tbl tr.d').count()) === 1);
   check('table tool no overflow', (await overflow(page)) <= 0);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await areas.nth(0).fill('id,name,price,stock,origin,notes\n1,Apple,100,5,Aomori,fresh and sweet\n');
+  await areas.nth(1).fill('id,name,price,stock,origin,notes\n1,Apple,120,5,Aomori,fresh and sweet\n');
+  await page.waitForSelector('#tool-tables .tbl td.c');
+  await page.waitForTimeout(300);
+  const tblOv = await overflow(page);
+  if (tblOv > 0) console.log(await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.tbl')).slice(0, 8).map((e) => e.tagName + '#' + e.id + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right))));
+  const cellW = await page.evaluate(() => Math.min(...[...document.querySelectorAll('#tool-tables .tbl thead th:not(.rn)')].map((c) => c.getBoundingClientRect().width)));
+  check('table columns stay readable on a phone', cellW >= 40 && tblOv <= 0, `${cellW} / overflow ${tblOv}`);
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'difflens-e2e-'));
   for (const [dir, files] of [['a', { 'same.txt': 'x\n', 'mod.txt': 'old\n', 'gone.txt': 'bye\n' }], ['b', { 'same.txt': 'x\n', 'mod.txt': 'new\n', 'sub/added.txt': 'hi\n' }]]) {
@@ -340,6 +365,73 @@ console.log('other tools');
   await ctx.close();
 }
 
+// ------------------------------------------------- regressions from review ----
+console.log('review regressions');
+{
+  const { ctx, page, errors } = await open({ w: 1280 });
+  await page.goto(url(), { waitUntil: 'networkidle' });
+  // a long diff must be complete on paper even though printing narrows the page
+  const A = Array.from({ length: 1500 }, (_, i) => 'line ' + i).join('\n') + '\n';
+  const B = Array.from({ length: 1500 }, (_, i) => (i % 7 ? 'line ' + i : 'LINE ' + i)).join('\n') + '\n';
+  await setTexts(page, A, B);
+  await diffReady(page);
+  await page.uncheck('#opt-fold');
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await page.setViewportSize({ width: 794, height: 1123 });
+  await page.waitForTimeout(300);
+  const printed = await page.evaluate(() => document.querySelectorAll('#diff .r').length);
+  check('print keeps every row of a long diff', printed >= 1500, String(printed));
+  check('print header names the comparison', (await page.textContent('#print-meta')).length > 5);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: 'screen' });
+  // menus stay inside the window at awkward widths, in the longest language
+  for (const w of [900, 1024]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.goto(url('vi'), { waitUntil: 'networkidle' });
+    for (const id of ['dd-ign', 'dd-tools', 'dd-exp']) {
+      await page.click(`button[aria-controls="${id}"]`);
+      const r = await page.evaluate((i) => document.getElementById(i).getBoundingClientRect().toJSON(), id);
+      check(`vi ${w}px menu ${id} inside the window`, r.left >= 0 && r.right <= w, `${Math.round(r.left)}..${Math.round(r.right)}`);
+      await page.keyboard.press('Escape');
+    }
+    check(`vi ${w}px no overflow with menus`, (await overflow(page)) <= 0);
+  }
+  // keyboard: Alt+Arrow belongs to the text field while typing in it
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(url(), { waitUntil: 'networkidle' });
+  await setTexts(page, 'a\nb\nc\nd\ne\nf\ng\nh\ni\n', 'A\nb\nc\nd\ne\nf\ng\nh\nI\n');
+  await diffReady(page);
+  await page.focus('#ta-a');
+  await page.keyboard.press('Alt+ArrowDown');
+  check('Alt+Arrow is left alone inside the editor', (await page.textContent('#st-pos')).startsWith('–'), await page.textContent('#st-pos'));
+  // merge with the keyboard: focus stays on a merge button, Ctrl+Z undoes
+  await page.locator('#diff .mg[data-m="l"]').first().focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#ta-a').value.startsWith('A\n'));
+  await page.waitForFunction(() => document.activeElement && document.activeElement.classList.contains('mg'));
+  check('focus returns to a merge button after merging', true);
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => document.querySelector('#ta-a').value.startsWith('a\n'));
+  check('Ctrl+Z undoes the merge', true);
+  // phone: segmented controls wrap instead of widening the page
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const tool of ['images', 'folders']) {
+    await page.goto(url('vi', '#' + tool), { waitUntil: 'networkidle' });
+    await page.waitForSelector(`#tool-${tool} .drop`);
+    check(`vi 320px ${tool} tool no overflow`, (await overflow(page)) <= 0, String(await overflow(page)));
+  }
+  check('review regressions: no console errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+{
+  // Traditional Chinese readers are not pushed to the Simplified page
+  const { ctx, page } = await open({ locale: 'zh-TW' });
+  await page.goto(url(), { waitUntil: 'load' });
+  check('zh-TW stays on the default page', !page.url().includes('/zh/'), page.url());
+  await ctx.close();
+}
+
 // --------------------------------------------------------------- offline ----
 console.log('offline');
 {
@@ -361,6 +453,11 @@ console.log('offline');
     await page.goto(url(lang), { waitUntil: 'load' });
     check(`offline ${lang} page`, (await page.evaluate(() => document.documentElement.lang)).startsWith(lang));
   }
+  await page.goto(BASE + 'ja', { waitUntil: 'load' });
+  check('offline: missing trailing slash is redirected', page.url() === BASE + 'ja/', page.url());
+  await page.waitForFunction(() => document.querySelector('#btn-theme[aria-pressed]') && document.querySelector('#cnt-a'));
+  await page.goto(BASE + 'ja/nope', { waitUntil: 'load' }).catch(() => {});
+  check('offline: unknown page falls back to a working start page', (await page.title()).includes('DiffLens') && (await page.evaluate(() => getComputedStyle(document.body).display)) !== '', page.url());
   await ctx.setOffline(false);
   check('offline: no console errors', errors.length === 0, errors.join(' | '));
   await ctx.close();

@@ -248,3 +248,16 @@
 .k13 {
   color: var(--del-fg);
 }
+/* changed words: readable text plus an edge that does not rely on the tint */
+.t del,
+.t ins,
+.t del [class^="k"],
+.t ins [class^="k"] {
+  color: var(--text);
+}
+.t del {
+  box-shadow: inset 0 -2px 0 var(--del-fg);
+}
+.t ins {
+  box-shadow: inset 0 -2px 0 var(--add-fg);
+}

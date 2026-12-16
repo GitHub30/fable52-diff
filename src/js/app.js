@@ -36,9 +36,9 @@ function initTheme() {
 // ------------------------------------------------------------ language ----
 
 function initLang() {
-  $('#lang-menu').addEventListener('click', (e) => {
-    const a = e.target.closest('a[data-lang]');
-    if (!a) return;
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[data-lang]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
     store.set('lang', a.dataset.lang);
     if (a.getAttribute('aria-current') === 'true') {
       e.preventDefault();
@@ -151,6 +151,7 @@ function initPwa() {
   const register = async () => {
     try {
       const reg = await navigator.serviceWorker.register(CFG.root + 'sw.js', { scope: CFG.root });
+      if (!reg) return;
       const offer = (sw) => {
         if (!sw || !navigator.serviceWorker.controller) return;
         toast(t('pwa.update'), {
@@ -174,10 +175,18 @@ function initPwa() {
         reloaded = true;
         saveDraft().finally(() => location.reload());
       });
-    } catch {
-      /* offline support is optional */
+    } catch (err) {
+      console.warn('Offline support is unavailable:', err); // the app works without it
     }
   };
+  // an installed app should read PDFs offline too: fetch the reader in the background
+  const standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches;
+  if (standalone && !(navigator.connection && navigator.connection.saveData)) {
+    setTimeout(() => {
+      if (!navigator.serviceWorker.controller) return;
+      for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) fetch(CFG.root + 'vendor/pdfjs/' + f).catch(() => {});
+    }, 8000);
+  }
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
 }

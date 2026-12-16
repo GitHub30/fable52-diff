@@ -115,11 +115,32 @@ async function* sse(resp) {
   }
 }
 
+let paintId = 0;
+function paint() {
+  cancelAnimationFrame(paintId);
+  paintId = 0;
+  if (text) out.innerHTML = md(text);
+}
+/** Streamed chunks are drawn at most once per frame. */
+function paintSoon() {
+  if (!paintId) paintId = requestAnimationFrame(paint);
+}
+
+function closePanel(focus) {
+  if (ctrl) ctrl.abort();
+  box.hidden = true;
+  const btn = $('#btn-ai');
+  btn.setAttribute('aria-expanded', 'false');
+  if (focus) btn.focus();
+}
+
 function setRunning(on) {
   runBtn.hidden = on;
   stopBtn.hidden = !on;
   copyBtn.hidden = on || !text;
   box.setAttribute('aria-busy', String(on));
+  // announce the finished summary once instead of every streamed fragment
+  out.setAttribute('aria-live', on ? 'off' : 'polite');
 }
 
 function showMessage(msg, withKeyButton) {
@@ -140,7 +161,6 @@ async function run() {
     showMessage(t('ai.nodiff'));
     return;
   }
-  store.set('aiok', true);
   const key = ownKey();
   const max = key ? OWN_MAX_DIFF_CHARS : FREE_MAX_DIFF_CHARS;
   let diff = unifiedPatch(m.A, m.B, m.rows, m.hunks, S.nameA || 'original', S.nameB || 'changed');
@@ -193,15 +213,17 @@ async function run() {
       for (const p of parts) if (!p.thought && typeof p.text === 'string') add += p.text;
       if (add) {
         text += add;
-        out.innerHTML = md(text);
+        paintSoon();
       }
       if (cand.finishReason && !/^(STOP|MAX_TOKENS)$/.test(cand.finishReason)) blocked = true;
     }
+    paint();
     if (!text) showMessage(t(blocked ? 'ai.err.blocked' : 'ai.err.empty'));
     else if (truncated) out.append(h('p', { class: 'hint warn' }, t('ai.truncated')));
   } catch (err) {
+    paint();
     if (err && err.name === 'AbortError') {
-      if (!text) out.replaceChildren();
+      if (!text) out.replaceChildren(h('p', null, t('ai.intro')));
     } else if (text) out.append(h('p', { class: 'hint warn' }, t('ai.err.cut')));
     else showMessage(t('ai.err.net'), !key);
   } finally {
@@ -301,10 +323,7 @@ function build() {
         class: 'ib',
         'aria-label': t('close'),
         html: icon('x'),
-        onclick: () => {
-          if (ctrl) ctrl.abort();
-          box.hidden = true;
-        },
+        onclick: () => closePanel(true),
       })
     ),
     out,
@@ -315,14 +334,16 @@ function build() {
 export function toggleAi(ctx) {
   ctxRef = ctx;
   if (!box) build();
+  const btn = $('#btn-ai');
+  btn.setAttribute('aria-controls', 'ai');
   if (!box.hidden) {
-    if (ctrl) ctrl.abort();
-    box.hidden = true;
+    closePanel(false);
     return;
   }
   box.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
   refreshBadge();
   box.scrollIntoView({ block: 'nearest' });
-  if (store.get('aiok', false) && !ctrl) run();
-  else if (!text) out.replaceChildren(h('p', null, t('ai.intro')));
+  // nothing is sent until "Summarize" is pressed, every time
+  if (!text && !ctrl) out.replaceChildren(h('p', null, t('ai.intro')));
 }

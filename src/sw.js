@@ -47,22 +47,23 @@ async function respond(request, url) {
   const key = url.origin + url.pathname; // query strings never change the response
   const shell = await caches.open(SHELL);
   const isNav = request.mode === 'navigate';
-  let hit = await shell.match(key);
-  if (!hit && isNav && !url.pathname.endsWith('/') && !/\.[a-z0-9]+$/i.test(url.pathname)) hit = await shell.match(key + '/');
+  const hit = await shell.match(key);
   if (hit) return hit;
+  // "/ja" must become "/ja/": served as-is, the page's relative URLs would break
+  if (isNav && !url.pathname.endsWith('/') && !/\.[a-z0-9]+$/i.test(url.pathname) && (await shell.match(key + '/'))) {
+    return Response.redirect(url.pathname + '/' + url.search, 301);
+  }
 
   const runtime = await caches.open(RUNTIME);
-  hit = await runtime.match(key);
-  if (hit) return hit;
+  const cached = await runtime.match(key);
+  if (cached) return cached;
   try {
     const res = await fetch(request);
     if (res.ok && res.type === 'basic' && !isNav) runtime.put(key, res.clone()).catch(() => {});
     return res;
   } catch (err) {
-    if (isNav) {
-      const home = await shell.match(SCOPE);
-      if (home) return home;
-    }
+    // offline and not cached: send navigations to the start page
+    if (isNav && url.href.split(/[?#]/)[0] !== SCOPE && (await shell.match(SCOPE))) return Response.redirect(SCOPE, 302);
     throw err;
   }
 }

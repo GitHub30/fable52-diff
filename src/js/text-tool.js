@@ -10,6 +10,8 @@ import {
   idb,
   toast,
   copyText,
+  debounce,
+  inEditable,
   initDropdowns,
   decodeText,
   looksBinary,
@@ -108,6 +110,8 @@ function syncOptionUi() {
   const n = activeIgnores();
   el.ignBadge.textContent = n ? String(n) : '';
   el.ignBadge.hidden = !n;
+  // the spoken name includes the number shown on the badge
+  el.ignBadge.parentNode.setAttribute('aria-label', n ? `${t('p.ignore')} (${n})` : t('p.ignore'));
   el.ta.a.wrap = el.ta.b.wrap = S.opts.wrap ? 'soft' : 'off';
   renderRules();
 }
@@ -293,6 +297,39 @@ function onMessage(e) {
   S.expanded = new Set();
   S.cur = -1;
   rerender();
+  restoreFocus();
+  announceSoon();
+}
+
+/** Tell screen readers the outcome once typing has paused. */
+const announceSoon = debounce(() => {
+  const m = S.model;
+  if (!m) return;
+  const st = m.stats;
+  el.live.textContent = st.hunks
+    ? t('live.diff', { n: fmt(st.hunks), del: fmt(st.del), add: fmt(st.add) })
+    : t('p.same');
+}, 1200);
+
+/** After a merge the diff is rebuilt: put keyboard focus back near where it was. */
+let focusAfter = null;
+function restoreFocus() {
+  const f = focusAfter;
+  focusAfter = null;
+  if (!f || !S.model) return;
+  const nH = S.model.hunks.length / 6;
+  let target = null;
+  if (nH) {
+    const k = Math.min(f.hunk, nH - 1);
+    view.ensure(view.hunkItem[k]);
+    const row = el.diff.querySelector(`[data-h="${k}"]`);
+    target = row && (row.querySelector(`.mg[data-m="${f.dir}"]`) || row.querySelector('.mg'));
+  }
+  if (!target) {
+    target = el.same.hidden ? el.diff : el.same;
+    target.setAttribute('tabindex', '-1');
+  }
+  target.focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------ render ----
@@ -340,11 +377,17 @@ function updateStats() {
   el.stats.hidden = false;
   el.del.textContent = '−' + fmt(st.del);
   el.add.textContent = '+' + fmt(st.add);
-  el.del.title = t('stat.del', { n: fmt(st.del) });
-  el.add.title = t('stat.add', { n: fmt(st.add) });
+  setLabel(el.del, t('stat.del', { n: fmt(st.del) }));
+  setLabel(el.add, t('stat.add', { n: fmt(st.add) }));
   el.pos.textContent = nH ? `${S.cur >= 0 ? S.cur + 1 : '–'} / ${fmt(nH)}` : '0';
-  el.pos.title = t('stat.changes', { n: fmt(nH) });
+  setLabel(el.pos, S.cur >= 0 ? t('nav.at', { i: S.cur + 1, n: fmt(nH) }) : t('stat.changes', { n: fmt(nH) }));
   el.prev.disabled = el.next.disabled = nH === 0;
+}
+
+/** Tooltip plus a spoken name for a compact figure such as "−3". */
+function setLabel(node, text) {
+  node.title = text;
+  node.setAttribute('aria-label', text);
 }
 
 function updateCounts() {
@@ -394,11 +437,12 @@ function undo() {
 }
 
 function offerUndo(msg) {
-  toast(msg, { action: t('undo'), onAction: undo });
+  toast(msg, { action: t('undo'), onAction: undo, undo: true });
 }
 
 function setName(side, name) {
-  S[side === 'a' ? 'nameA' : 'nameB'] = name || '';
+  name = String(name || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ');
+  S[side === 'a' ? 'nameA' : 'nameB'] = name;
   const e = el.fn[side];
   e.textContent = name || '';
   e.hidden = !name;
@@ -415,7 +459,11 @@ export function setSide(side, text, name, keepUndo = true) {
   saveDraftSoon();
 }
 
-export function setBoth(a, b, nameA = '', nameB = '', keepUndo = true) {
+/**
+ * Replace both sides. persist=false leaves the stored draft alone until the
+ * user edits (used when a shared link is opened).
+ */
+export function setBoth(a, b, nameA = '', nameB = '', keepUndo = true, persist = true) {
   if (keepUndo) pushUndo();
   S.a = normalizeNewlines(a);
   S.b = normalizeNewlines(b);
@@ -424,7 +472,14 @@ export function setBoth(a, b, nameA = '', nameB = '', keepUndo = true) {
   setName('a', nameA);
   setName('b', nameB);
   schedule(0);
-  saveDraftSoon();
+  if (persist) saveDraftSoon();
+}
+
+/** Replace both sides with other content and offer to bring the old text back. */
+export function replaceBoth(a, b, nameA = '', nameB = '') {
+  const had = !!(S.a || S.b);
+  setBoth(a, b, nameA, nameB);
+  if (had) offerUndo(t('replaced'));
 }
 
 function onMerge(hk, dir) {
@@ -433,6 +488,7 @@ function onMerge(hk, dir) {
   const o = hk * 6;
   const [a0, a1, b0, b1] = [m.hunks[o + 2], m.hunks[o + 3], m.hunks[o + 4], m.hunks[o + 5]];
   pushUndo();
+  focusAfter = { hunk: hk, dir };
   if (dir === 'r') {
     const B = m.B.slice(0, b0).concat(m.A.slice(a0, a1), m.B.slice(b1));
     setSide('b', B.join('\n'), undefined, false);
@@ -517,7 +573,9 @@ function wireEditor(side) {
     } else if (act === 'paste') {
       try {
         const text = await navigator.clipboard.readText();
+        const had = !!S[side];
         setSide(side, text, '');
+        if (had) offerUndo(t('replaced'));
       } catch {
         ta.focus();
         toast(t('err.paste'));
@@ -657,7 +715,15 @@ export function checkout(cart, coupon) {
 `;
 
 function context() {
-  return { S, view, el, setBoth, setSide, sanitizeOpts, applyOpts, saveDraft, effectiveView };
+  return { S, view, el, setBoth, replaceBoth, setSide, sanitizeOpts, applyOpts, saveDraft, effectiveView };
+}
+
+/** One line for the top of a printout: what was compared, and when. */
+function printHeader() {
+  const names = S.nameA || S.nameB ? `${S.nameA || t('p.original')} → ${S.nameB || t('p.changed')} · ` : '';
+  const st = S.model ? S.model.stats : null;
+  const sum = st ? `${t('stat.del', { n: fmt(st.del) })} · ${t('stat.add', { n: fmt(st.add) })} · ` : '';
+  return names + sum + new Date().toLocaleString(document.documentElement.lang);
 }
 
 function applyOpts(o) {
@@ -688,7 +754,8 @@ async function loadShared(payload) {
     const { decodeState } = await import('./share.js');
     const st = await decodeState(payload);
     if (st.o) applyOpts({ ...S.opts, ...st.o, rules: st.o.rules || [] });
-    setBoth(st.a, st.b, st.na, st.nb, false);
+    // the previous draft stays stored until the shared text is edited
+    setBoth(st.a, st.b, st.na, st.nb, false, false);
     toast(t('share.loaded'));
   } catch {
     toast(t('share.bad'), { error: true });
@@ -723,6 +790,7 @@ export function initText() {
   el.ruleIn = $('#rule-in');
   el.ruleErr = $('#rule-err');
   el.ignBadge = $('#ign-badge');
+  el.printMeta = $('#print-meta');
 
   S.opts = sanitizeOpts(store.get('opts', null));
   view = new DiffView(el.diff, { onFold, onMerge });
@@ -794,18 +862,28 @@ export function initText() {
 
   document.addEventListener('keydown', (e) => {
     if (el.tool.hidden) return;
-    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      if (inEditable(e)) return; // Alt+Arrow moves by paragraph / opens lists there
       e.preventDefault();
       nav(e.key === 'ArrowDown' ? 1 : -1);
     }
   });
+  // Printing narrows the page: a re-render at that moment would drop the rows
+  // that were just rendered for the printout.
+  let printing = false;
   window.matchMedia('(min-width: 900px)').addEventListener('change', () => {
-    if (!S.opts.view) {
-      syncOptionUi();
-      rerender();
-    }
+    if (printing || S.opts.view) return;
+    syncOptionUi();
+    rerender();
   });
-  window.addEventListener('beforeprint', () => view.ensureAll(60000));
+  window.addEventListener('beforeprint', () => {
+    printing = true;
+    view.ensureAll(60000);
+    el.printMeta.textContent = printHeader();
+  });
+  window.addEventListener('afterprint', () => {
+    printing = false;
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveDraft();
   });

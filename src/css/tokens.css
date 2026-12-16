@@ -37,6 +37,10 @@
   --k-tag: light-dark(#b0204f, #ff9dbb);
   --k-attr: light-dark(#75500a, #e8c07d);
   --k-op: light-dark(#4a5568, #b3bdd0);
+  --border-in: light-dark(#7d879c, #6f7b92);
+  --toast-bg: light-dark(#1b2030, #e9ecf4);
+  --toast-fg: light-dark(#ffffff, #141824);
+  --toast-err: light-dark(#a11a1a, #ffb4b4);
 }
 :root[data-theme="light"] {
   color-scheme: light;

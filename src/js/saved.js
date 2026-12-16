@@ -10,7 +10,7 @@ async function list() {
 }
 
 export async function openSaved(ctx) {
-  const { S, setBoth } = ctx;
+  const { S, replaceBoth } = ctx;
   let items = await list();
   const ul = h('ul', { class: 'saved' });
   const name = h('input', {
@@ -37,8 +37,8 @@ export async function openSaved(ctx) {
               type: 'button',
               class: 'saved-open',
               onclick: () => {
-                setBoth(it.a, it.b, it.na || '', it.nb || '');
                 dlg.close();
+                replaceBoth(it.a, it.b, it.na || '', it.nb || '');
               },
             },
             h('b', null, it.title),
@@ -50,9 +50,23 @@ export async function openSaved(ctx) {
             'aria-label': t('saved.delete', { name: it.title }),
             html: icon('trash'),
             onclick: async () => {
+              const before = items;
+              const at = items.indexOf(it);
               items = items.filter((x) => x.id !== it.id);
               await idb.set(KEY, items);
               draw();
+              // keep keyboard focus in the list, and let the delete be undone
+              const next = ul.querySelectorAll('.saved-open')[Math.min(at, items.length - 1)];
+              (next || name).focus();
+              toast(t('saved.deleted'), {
+                action: t('undo'),
+                undo: true,
+                onAction: async () => {
+                  items = before;
+                  await idb.set(KEY, items);
+                  if (ul.isConnected) draw();
+                },
+              });
             },
           })
         )

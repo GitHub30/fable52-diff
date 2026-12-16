@@ -354,3 +354,50 @@ test('computeDiff: large realistic input is fast', () => {
   rebuild(a, b, res);
   assert.ok(ms < 6000, `too slow: ${ms}ms`);
 });
+
+test('identical lines are never reported as changed (large, repetitive input)', () => {
+  const gen = (seed, n, k) => {
+    let s = seed;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+      out.push('v' + ((s >>> 16) % k));
+    }
+    return out.join('\n');
+  };
+  const a = gen(4, 1500, 100);
+  const b = gen(1004, 1500, 100);
+  const A = splitLines(a);
+  const B = splitLines(b);
+  const res = computeDiff(a, b, {});
+  for (let r = 0; r < res.rows.length; r += 3) {
+    if (res.rows[r] === CHG) assert.notEqual(A[res.rows[r + 1]], B[res.rows[r + 2]]);
+  }
+});
+
+test('patch headers cannot be broken by line breaks in a file name', () => {
+  const a = 'a\nb\n';
+  const b = 'a\nc\n';
+  const res = computeDiff(a, b, {});
+  const patch = unifiedPatch(splitLines(a), splitLines(b), res.rows, res.hunks, 'a/x\n+++ b/evil', 'b/x');
+  const lines = patch.split('\n');
+  assert.equal(lines[0], '--- a/x +++ b/evil');
+  assert.equal(lines[1], '+++ b/x');
+  assert.ok(lines[2].startsWith('@@ '));
+});
+
+test('a change of only the final newline still produces an applicable patch', () => {
+  const a = 'x\ny\n';
+  const b = 'x\ny';
+  const res = computeDiff(a, b, {});
+  const patch = unifiedPatch(splitLines(a), splitLines(b), res.rows, res.hunks, 'a/f', 'b/f', 0);
+  assert.equal(patch, '--- a/f\n+++ b/f\n@@ -2 +2 @@\n-y\n+y\n\\ No newline at end of file\n');
+});
+
+test('a patch reflects the real text even when differences are ignored on screen', () => {
+  const a = 'Hello\nworld\n';
+  const b = 'hello\nworld\n';
+  const res = computeDiff(a, b, { ic: true });
+  const patch = unifiedPatch(splitLines(a), splitLines(b), res.rows, res.hunks, 'a/f', 'b/f', 0);
+  assert.ok(patch.includes('-Hello\n+hello\n'), patch);
+});

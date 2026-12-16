@@ -118,8 +118,44 @@ async function buildScripts() {
   return { files: Object.keys(outputs).map(rel), preload: [...preload] };
 }
 
+/** Replace every light-dark(a, b) in a CSS value with a (which=0) or b (which=1). */
+function pickScheme(value, which) {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const j = value.indexOf('light-dark(', i);
+    if (j < 0) return out + value.slice(i);
+    out += value.slice(i, j);
+    let k = j + 11;
+    let depth = 1;
+    let comma = -1;
+    for (; k < value.length && depth; k++) {
+      const c = value[k];
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (c === ',' && depth === 1 && comma < 0) comma = k;
+    }
+    if (comma < 0 || depth) throw new Error('malformed light-dark(): ' + value);
+    out += (which ? value.slice(comma + 1, k - 1) : value.slice(j + 11, comma)).trim();
+    i = k;
+  }
+}
+
+/** Colour tokens for browsers without light-dark() (Safari < 17.5, Firefox < 120). */
+function schemeFallback(tokens) {
+  const decls = [...tokens.matchAll(/(--[\w-]+)\s*:\s*([^;]*light-dark\([^;]*);/g)];
+  const vars = (which) => decls.map((d) => `${d[1]}:${pickScheme(d[2], which)}`).join(';');
+  return (
+    `@supports not (color:light-dark(#000,#fff)){:root{${vars(0)}}` +
+    `@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${vars(1)}}}` +
+    `:root[data-theme="dark"]{${vars(1)}}}`
+  );
+}
+
 async function buildCss() {
   const parts = await Promise.all(['src/css/tokens.css', 'src/css/diff.css', 'src/css/app.css'].map(read));
+  if (/light-dark\(/.test(parts[1] + parts[2])) throw new Error('light-dark() must only be used in tokens.css (it gets a fallback there)');
+  parts.splice(1, 0, schemeFallback(parts[0]));
   return (await transform(parts.join('\n'), { loader: 'css', minify: true })).code.trim();
 }
 

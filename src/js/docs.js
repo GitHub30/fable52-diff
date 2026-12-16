@@ -1,6 +1,7 @@
 // Text extraction from office documents (lazy chunk, main thread).
 import { openZip } from './zip.js';
 import { toTsv } from './table-core.js';
+import { t } from './util.js';
 
 function parseXml(text) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
@@ -58,7 +59,12 @@ export async function extractPdf(buf) {
       pdfjsPromise = null;
     });
   }
-  const lib = await pdfjsPromise;
+  let lib;
+  try {
+    lib = await pdfjsPromise;
+  } catch {
+    throw new Error(t('err.pdfOffline')); // the reader is fetched on first use
+  }
   const task = lib.getDocument({
     data: new Uint8Array(buf),
     isEvalSupported: false,

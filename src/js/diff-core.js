@@ -885,6 +885,12 @@ export function computeDiff(aText, bText, o = {}) {
 
   const pushChange = (ai, bj, paired) => {
     if (ai >= 0 && bj >= 0) {
+      if (A[ai] === B[bj]) {
+        // the fast path for huge inputs can miss a match that pairing then
+        // finds: identical lines are never reported as changed
+        rows.push(EQ, ai, bj);
+        return;
+      }
       if (paired) {
         const r = inlineDiff(A[ai], B[bj], o, rules);
         if (r && (r[0].length || r[1].length)) {
@@ -1039,37 +1045,63 @@ export function computeDiff(aText, bText, o = {}) {
  */
 export function unifiedPatch(A, B, rows, hunks, labelA, labelB, ctx = 3) {
   const nRows = rows.length / 3;
-  if (!hunks.length) return '';
   // In our line model a trailing "\n" yields a final empty pseudo line.
   const aEol = A.length > 0 && A[A.length - 1] === '';
   const bEol = B.length > 0 && B[B.length - 1] === '';
   const aLast = aEol ? A.length - 1 : A.length; // number of real lines
   const bLast = bEol ? B.length - 1 : B.length;
-  const out = [`--- ${labelA}`, `+++ ${labelB}`];
+  // The patch describes the real files, so it is rebuilt from the row
+  // alignment line by line: rows that only look equal on screen (ignored
+  // differences, a missing final newline) still become -/+ lines here.
+  const kind = []; // 0 context, 1 removed, 2 added
+  const ia = [];
+  const ib = [];
+  for (let r = 0; r < nRows; r++) {
+    const ai = rows[r * 3 + 1];
+    const bi = rows[r * 3 + 2];
+    const realA = ai >= 0 && ai < aLast;
+    const realB = bi >= 0 && bi < bLast;
+    if (realA && realB && A[ai] === B[bi] && (ai === aLast - 1 && !aEol) === (bi === bLast - 1 && !bEol)) {
+      kind.push(0);
+      ia.push(ai);
+      ib.push(bi);
+      continue;
+    }
+    if (realA) {
+      kind.push(1);
+      ia.push(ai);
+      ib.push(-1);
+    }
+    if (realB) {
+      kind.push(2);
+      ia.push(-1);
+      ib.push(bi);
+    }
+  }
+  const n = kind.length;
   const ranges = [];
-  for (let h = 0; h < hunks.length; h += 6) {
-    const s = Math.max(0, hunks[h] - ctx);
-    const e = Math.min(nRows, hunks[h + 1] + ctx);
+  for (let i = 0; i < n; i++) {
+    if (!kind[i]) continue;
+    const s = Math.max(0, i - ctx);
+    const e = Math.min(n, i + 1 + ctx);
     if (ranges.length && s <= ranges[ranges.length - 1]) ranges[ranges.length - 1] = e;
     else ranges.push(s, e);
   }
-  // line positions before each row
-  const posA = new Int32Array(nRows + 1);
-  const posB = new Int32Array(nRows + 1);
-  let pa = 0;
-  let pb = 0;
-  for (let r = 0; r < nRows; r++) {
-    posA[r] = pa;
-    posB[r] = pb;
-    if (rows[r * 3 + 1] >= 0) pa = rows[r * 3 + 1] + 1;
-    if (rows[r * 3 + 2] >= 0) pb = rows[r * 3 + 2] + 1;
-  }
-  posA[nRows] = pa;
-  posB[nRows] = pb;
+  if (!ranges.length) return '';
+  // a label must stay on its header line whatever the file was called
+  const label = (s) => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ');
+  const out = [`--- ${label(labelA)}`, `+++ ${label(labelB)}`];
   const NOEOL = '\\ No newline at end of file';
+  let pa = 0; // real lines of each side before the current position
+  let pb = 0;
+  let at = 0;
   for (let k = 0; k < ranges.length; k += 2) {
     const s = ranges[k];
     const e = ranges[k + 1];
+    for (; at < s; at++) {
+      if (kind[at] !== 2) pa++;
+      if (kind[at] !== 1) pb++;
+    }
     const body = [];
     let minus = [];
     let plus = [];
@@ -1081,53 +1113,31 @@ export function unifiedPatch(A, B, rows, hunks, labelA, labelB, ctx = 3) {
       minus = [];
       plus = [];
     };
-    const addA = (ai, sign) => {
-      if (ai >= aLast) return; // pseudo line
-      (sign === '-' ? minus : body).push(sign + A[ai]);
-      cntA++;
-      if (ai === aLast - 1 && !aEol) (sign === '-' ? minus : body).push(NOEOL);
-    };
-    const addB = (bi) => {
-      if (bi >= bLast) return;
-      plus.push('+' + B[bi]);
-      cntB++;
-      if (bi === bLast - 1 && !bEol) plus.push(NOEOL);
-    };
-    for (let r = s; r < e; r++) {
-      const t = rows[r * 3];
-      const ai = rows[r * 3 + 1];
-      const bi = rows[r * 3 + 2];
-      if (t === EQ) {
+    for (let i = s; i < e; i++) {
+      if (kind[i] === 0) {
         flush();
-        if (ai < aLast && bi < bLast) {
-          const lastA = ai === aLast - 1 && !aEol;
-          const lastB = bi === bLast - 1 && !bEol;
-          if (lastA !== lastB) {
-            // same text, different end-of-file newline
-            addA(ai, '-');
-            addB(bi);
-            flush();
-          } else {
-            body.push(' ' + A[ai]);
-            cntA++;
-            cntB++;
-            if (lastA) body.push(NOEOL);
-          }
-        } else {
-          if (ai < aLast) addA(ai, '-');
-          if (bi < bLast) addB(bi);
-        }
+        body.push(' ' + A[ia[i]]);
+        cntA++;
+        cntB++;
+        if (ia[i] === aLast - 1 && !aEol) body.push(NOEOL);
+      } else if (kind[i] === 1) {
+        minus.push('-' + A[ia[i]]);
+        cntA++;
+        if (ia[i] === aLast - 1 && !aEol) minus.push(NOEOL);
       } else {
-        if (ai >= 0) addA(ai, '-');
-        if (bi >= 0) addB(bi);
+        plus.push('+' + B[ib[i]]);
+        cntB++;
+        if (ib[i] === bLast - 1 && !bEol) plus.push(NOEOL);
       }
     }
     flush();
-    if (!body.length) continue;
-    const sa = cntA === 0 ? posA[s] : posA[s] + 1;
-    const sb = cntB === 0 ? posB[s] : posB[s] + 1;
+    const sa = cntA === 0 ? pa : pa + 1;
+    const sb = cntB === 0 ? pb : pb + 1;
     out.push(`@@ -${sa}${cntA === 1 ? '' : ',' + cntA} +${sb}${cntB === 1 ? '' : ',' + cntB} @@`);
     for (const l of body) out.push(l);
+    pa += cntA;
+    pb += cntB;
+    at = e;
   }
   return out.join('\n') + '\n';
 }

@@ -123,7 +123,7 @@ export const THEME_SCRIPT =
   "(function(){var d=document,e=d.documentElement;" +
   "try{var t=JSON.parse(localStorage.getItem('dl:theme'));if(t==='dark'||t==='light')e.dataset.theme=t}catch(x){}" +
   "e.classList.add('js');" +
-  "d.addEventListener('DOMContentLoaded',function(){var s=d.querySelectorAll('.content>section,.ft'),i=0," +
+  "d.addEventListener('DOMContentLoaded',function(){var s=d.querySelectorAll('.content>section,.cards>li,.faq>details,.ft'),i=0," +
   "r=window.requestAnimationFrame||function(f){setTimeout(f,16)};" +
   "(function n(){if(i<s.length){s[i++].classList.add('on');r(n)}else{var h=location.hash.slice(1),g=h&&d.getElementById(h);" +
   "if(g&&g.closest('.content'))g.scrollIntoView()}})()})})();";
@@ -134,7 +134,7 @@ export const LANG_SCRIPT =
   `var L=${JSON.stringify(LANGS)},c=null,p=null;` +
   "try{p=JSON.parse(localStorage.getItem('dl:lang'))}catch(e){}" +
   'if(L.indexOf(p)>=0)c=p;else{var n=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||""];' +
-  'for(var i=0;i<n.length&&!c;i++){var b=String(n[i]).toLowerCase().split("-")[0];if(L.indexOf(b)>=0)c=b}}' +
+  'for(var i=0;i<n.length&&!c;i++){var f=String(n[i]).toLowerCase(),b=f.split("-")[0];if(b==="zh"&&/^zh-(tw|hk|mo|hant)/.test(f))continue;if(L.indexOf(b)>=0)c=b}}' +
   'if(c&&c!=="en")location.replace("./"+c+"/"+location.search+location.hash)}catch(e){}})();';
 
 const SYNTAX = [
@@ -425,7 +425,7 @@ export function renderPage(o) {
     `<button type="button" class="ib" id="btn-next" disabled aria-label="${T('p.next')}" title="${T('p.next')} (Alt+↓)" aria-keyshortcuts="Alt+ArrowDown">${ic('down')}</button>` +
     '</div>' +
     '<section id="ai" class="ai" aria-labelledby="ai-t" hidden></section>' +
-    '<div class="out">' +
+    '<div class="out"><p class="print-only" id="print-meta"></p>' +
     `<p class="same" id="same" hidden>${ic('check')}<span>${T('p.same')}</span></p>` +
     `<div class="empty" id="empty"><div><strong>${T('p.emptyT')}</strong><p>${T('p.empty')}</p></div>` +
     `<button type="button" class="btn pri" id="btn-sample">${T('p.sample')}</button></div>` +
@@ -456,7 +456,7 @@ export function renderPage(o) {
     `<nav aria-label="${T('p.langs')}"><ul>` +
     LANGS.map((c) => {
       const cur = c === L.code;
-      return `<li><a href="${cur ? './' : root + langPath(c) || './'}" hreflang="${all[c].hreflang}" lang="${all[c].htmlLang}"${cur ? ' aria-current="true"' : ''}>${esc(all[c].label)}</a></li>`;
+      return `<li><a href="${cur ? './' : root + langPath(c) || './'}" hreflang="${all[c].hreflang}" lang="${all[c].htmlLang}" data-lang="${c}"${cur ? ' aria-current="true"' : ''}>${esc(all[c].label)}</a></li>`;
     }).join('') +
     `<li><a href="${REPO_URL}" rel="noopener">${T('p.source')}</a></li>` +
     '</ul></nav></div></footer>';
@@ -465,7 +465,7 @@ export function renderPage(o) {
 
   return (
     `<!doctype html><html lang="${L.htmlLang}" dir="ltr"><head>${head}</head><body>` +
-    `<a class="skip" href="#app">${T('p.skip')}</a>${sprite()}${header}` +
+    `<a class="skip" href="#app">${T('p.skip')}</a>${sprite()}<noscript><p class="nojs">${T('p.nojs')}</p></noscript>${header}` +
     '<main id="app" class="wrap" tabindex="-1">' +
     `<div class="hero"><h1 id="h1">${T('p.h1a')}${noSpace ? '' : ' '}<em>${T('p.h1b')}</em></h1><p>${T('p.sub')}</p></div>` +
     textTool +

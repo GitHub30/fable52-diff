@@ -2,7 +2,10 @@
 // so nothing is uploaded anywhere.
 import { t, h, icon, toast, copyText, openDialog, fmtBytes } from './util.js';
 
-const MAX_DECODED = 64 * 1024 * 1024;
+const MAX_DECODED = 16 * 1024 * 1024;
+// Real text rarely compresses better than this; a link that expands further
+// is a decompression bomb meant to freeze the tab.
+const MAX_RATIO = 60;
 
 function b64url(u8) {
   let s = '';
@@ -47,10 +50,12 @@ export async function encodeState(st) {
 
 /** Decode and validate a shared payload (untrusted input). */
 export async function decodeState(str) {
-  const raw = await pipe(fromB64url(str), new DecompressionStream('deflate-raw'), MAX_DECODED);
+  const packed = fromB64url(str);
+  const limit = Math.min(MAX_DECODED, Math.max(1024 * 1024, packed.length * MAX_RATIO));
+  const raw = await pipe(packed, new DecompressionStream('deflate-raw'), limit);
   const st = JSON.parse(new TextDecoder().decode(raw));
   if (!st || typeof st.a !== 'string' || typeof st.b !== 'string') throw new Error('bad payload');
-  const name = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+  const name = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').slice(0, 200) : '');
   return { a: st.a, b: st.b, na: name(st.na), nb: name(st.nb), o: st.o && typeof st.o === 'object' ? st.o : null };
 }
 

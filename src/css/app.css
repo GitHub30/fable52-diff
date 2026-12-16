@@ -935,14 +935,14 @@ select,
   gap: 12px;
   padding: 10px 14px;
   border-radius: 12px;
-  background: light-dark(#1b2030, #e9ecf4);
-  color: light-dark(#ffffff, #141824);
+  background: var(--toast-bg);
+  color: var(--toast-fg);
   font-size: 14px;
   box-shadow: 0 8px 30px rgb(0 0 0 / 30%);
   pointer-events: auto;
 }
 .toast.err {
-  background: light-dark(#a11a1a, #ffb4b4);
+  background: var(--toast-err);
 }
 .toast-a {
   min-height: 32px;
@@ -1229,6 +1229,8 @@ select,
 .content {
   margin-top: 40px;
   display: grid;
+  /* never let skipped (content-visibility) sections hold the column wider than the page */
+  grid-template-columns: minmax(0, 1fr);
   gap: 44px;
 }
 .content section > h2 {
@@ -1522,7 +1524,6 @@ select,
   .mg,
   .mgs,
   .hs,
-  .tool:not(#tool-text),
   .skip {
     display: none !important;
   }
@@ -1594,16 +1595,139 @@ select,
 /* below-the-fold copy is revealed one section per frame after load (see the
    inline head script); once revealed it is skipped again while off-screen */
 .js .content > section:not(.on),
+.js .cards > li:not(.on),
+.js .faq > details:not(.on),
 .js .ft:not(.on) {
   content-visibility: hidden;
   contain-intrinsic-block-size: 0px;
   visibility: hidden;
 }
-.content > section,
-.ft {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 520px;
+
+/* ------------------------------------------------- review follow-ups */
+/* text fields need an edge that is visible on its own (3:1 against the page) */
+select,
+.in {
+  border-color: var(--border-in);
 }
-.ft {
-  contain-intrinsic-block-size: auto 90px;
+/* the AI button shares a class name with the summary panel */
+.btn.ai {
+  margin-top: 0;
+  overflow: visible;
+}
+.acts {
+  align-items: center;
+}
+.seg {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.drop .info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.drop:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  color: var(--text);
+}
+/* narrow screens scroll the table sideways instead of crushing its columns */
+.tbl th,
+.tbl td {
+  min-width: 7ch;
+  overflow-wrap: break-word;
+}
+.tbl .rn {
+  min-width: 0;
+}
+#app:focus {
+  outline: none;
+}
+.print-only {
+  display: none;
+}
+.nojs {
+  margin: 0;
+  padding: 10px 16px;
+  background: var(--ign-bg);
+  color: var(--text);
+  text-align: center;
+}
+@media (pointer: coarse) {
+  .mg {
+    width: 34px;
+    height: 30px;
+  }
+  .mgs {
+    gap: 6px;
+  }
+}
+@media (max-width: 420px) {
+  /* the figures say more than the heading when space is tight */
+  .dbar h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (forced-colors: active) {
+  .t ins {
+    text-decoration: underline;
+  }
+  .t del {
+    text-decoration: line-through;
+  }
+  .n.a,
+  .t.a {
+    border-inline-start: 3px solid Highlight;
+  }
+  .n.d,
+  .t.d {
+    border-inline-start: 3px dashed LinkText;
+  }
+  [aria-pressed="true"],
+  [aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+@media print {
+  :root,
+  :root[data-theme] {
+    color-scheme: light;
+  }
+  .print-only {
+    display: block;
+    margin: 0 0 6px;
+    font-size: 11px;
+  }
+  #btn-sample,
+  .pos,
+  noscript {
+    display: none !important;
+  }
+  /* long lines wrap on paper: there is no scrolling there */
+  .diff.nowrap .t {
+    white-space: pre-wrap;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-indent: 0;
+    translate: none;
+    transform: none;
+  }
+  .tool:not([hidden]) {
+    display: block !important;
+  }
+  .tool[hidden] {
+    display: none !important;
+  }
+  .card {
+    content-visibility: visible;
+  }
 }

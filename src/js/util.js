@@ -18,11 +18,17 @@ export const CFG = (() => {
   }
 })();
 
-/** Translate a UI string; {name} placeholders are replaced from vars. */
+const RE_PLURAL = /\{(\w+)\|([^|}]*)\|([^}]*)\}/g;
+/**
+ * Translate a UI string; {name} placeholders are replaced from vars.
+ * {name|one|other} picks a word by the value of name (used by English plurals).
+ */
 export function t(key, vars) {
   let s = I18N[key];
   if (s === undefined) s = key;
-  if (vars) for (const k in vars) s = s.split('{' + k + '}').join(String(vars[k]));
+  if (!vars) return s;
+  if (s.indexOf('|') >= 0) s = s.replace(RE_PLURAL, (all, k, one, other) => (k in vars ? (String(vars[k]) === '1' ? one : other) : all));
+  for (const k in vars) s = s.split('{' + k + '}').join(String(vars[k]));
   return s;
 }
 
@@ -57,6 +63,9 @@ export function h(tag, attrs, ...kids) {
 }
 
 export function fmt(n) {
+  // Numbers below 1000 look the same in every supported locale, and the
+  // first Intl call is slow enough to delay start-up.
+  if (Number.isInteger(n) && n > -1000 && n < 1000) return String(n);
   try {
     return Number(n).toLocaleString(LANG);
   } catch {
@@ -145,32 +154,41 @@ export const idb = {
 // ------------------------------------------------------------ feedback ----
 
 let toastTimer = 0;
-/** Show a transient message; optional action button. */
+let toastAction = null;
+function clearToast() {
+  clearTimeout(toastTimer);
+  toastAction = null;
+  const box = $('#toasts');
+  if (box) box.replaceChildren();
+}
+/** Show a transient message; optional action button (also bound to Ctrl/Cmd+Z when opts.undo is set). */
 export function toast(msg, opts = {}) {
   const box = $('#toasts');
   if (!box) return;
-  clearTimeout(toastTimer);
-  box.replaceChildren();
+  clearToast();
   const el = h('div', { class: 'toast' + (opts.error ? ' err' : '') }, h('span', null, msg));
   if (opts.action) {
-    el.append(
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'toast-a',
-          onclick: () => {
-            box.replaceChildren();
-            opts.onAction && opts.onAction();
-          },
-        },
-        opts.action
-      )
-    );
+    const act = () => {
+      clearToast();
+      opts.onAction && opts.onAction();
+    };
+    if (opts.undo) toastAction = act;
+    el.append(h('button', { type: 'button', class: 'toast-a', 'aria-keyshortcuts': opts.undo ? 'Control+Z Meta+Z' : null, onclick: act }, opts.action));
   }
   box.append(el);
-  toastTimer = setTimeout(() => box.replaceChildren(), opts.ms || (opts.action ? 8000 : 3200));
+  toastTimer = setTimeout(clearToast, opts.ms || (opts.action ? 12000 : 3200));
 }
+const EDITABLE = 'input, textarea, select, [contenteditable]';
+/** True when the event comes from a control that has its own use for the key. */
+export function inEditable(e) {
+  return !!(e.target && e.target.closest && e.target.closest(EDITABLE));
+}
+document.addEventListener('keydown', (e) => {
+  if (!toastAction || !e.key || e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  if (inEditable(e)) return; // text fields keep their own undo
+  e.preventDefault();
+  toastAction();
+});
 
 export async function copyText(text) {
   try {
@@ -243,6 +261,17 @@ function closeDd(focusBtn) {
   openDd = null;
   if (focusBtn) btn.focus();
 }
+/** Keep an opened panel inside the viewport. */
+function placeDd(panel) {
+  panel.style.translate = '';
+  if (getComputedStyle(panel).position !== 'absolute') return; // bottom sheet on small screens
+  const r = panel.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  let dx = 0;
+  if (r.right > vw - 8) dx = Math.max(vw - 8 - r.right, 8 - r.left);
+  else if (r.left < 8) dx = 8 - r.left;
+  if (dx) panel.style.translate = Math.round(dx) + 'px 0';
+}
 /** Wire all [data-dd] disclosure buttons inside root. */
 export function initDropdowns(root = document) {
   for (const btn of $$('button[aria-controls][data-dd]', root)) {
@@ -258,13 +287,25 @@ export function initDropdowns(root = document) {
         panel.hidden = false;
         btn.setAttribute('aria-expanded', 'true');
         openDd = { btn, panel };
+        placeDd(panel);
       }
     });
     panel.addEventListener('click', (e) => {
-      if (e.target.closest('[data-close]')) closeDd(false);
+      // keyboard users get focus back on the menu button
+      if (e.target.closest('[data-close]')) closeDd(true);
+    });
+    // close when keyboard focus leaves the menu and its button
+    const wrap = btn.parentNode;
+    wrap.addEventListener('focusout', (e) => {
+      if (!openDd || openDd.btn !== btn) return;
+      const to = e.relatedTarget;
+      if (to && !wrap.contains(to)) closeDd(false);
     });
   }
 }
+window.addEventListener('resize', () => {
+  if (openDd) placeDd(openDd.panel);
+});
 document.addEventListener('click', (e) => {
   if (openDd && !openDd.panel.contains(e.target)) closeDd(false);
 });

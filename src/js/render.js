@@ -154,7 +154,7 @@ export function itemsHtml(v, from, to) {
     if (kind === K_FOLD) {
       const n = folds[ref * 2 + 1] - folds[ref * 2];
       const label = esc(t('fold.show', { n: fmt(n) }));
-      out += `<button type="button" class="fold" data-f="${folds[ref * 2]}" title="${label}">${icon('fold')}<span>${esc(t('fold.n', { n: fmt(n) }))}</span></button>`;
+      out += `<button type="button" class="fold" data-f="${folds[ref * 2]}" title="${label}" aria-label="${label}">${icon('fold')}<span>${esc(t('fold.n', { n: fmt(n) }))}</span></button>`;
       continue;
     }
     const r = ref;
@@ -163,6 +163,9 @@ export function itemsHtml(v, from, to) {
     const bi = rows[r * 3 + 2];
     const hk = itemHunk.get(k);
     const hAttr = hk === undefined ? '' : ` data-h="${hk}"`;
+    // every merge button gets its own spoken name: "… (change 3)"
+    const mgR = hk === undefined ? '' : mg.revert.replace('">', ` (${hk + 1})">`);
+    const mgA = hk === undefined ? '' : mg.accept.replace('">', ` (${hk + 1})">`);
     let la = '';
     let lb = '';
     let p = -1;
@@ -198,8 +201,8 @@ export function itemsHtml(v, from, to) {
       }
       out +=
         `<div class="r"${hAttr} data-r="${r}">` +
-        `<span class="n${cl}"${ai >= 0 ? ` data-n="${ai + 1}"` : ''}></span><span class="t${cl}">${la}${hk === undefined ? '' : mg.revert}</span>` +
-        `<span class="n${cr}"${bi >= 0 ? ` data-n="${bi + 1}"` : ''}></span><span class="t${cr}">${lb}${hk === undefined ? '' : mg.accept}</span></div>`;
+        `<span class="n${cl}"${ai >= 0 ? ` data-n="${ai + 1}"` : ''}></span><span class="t${cl}">${la}${mgR}</span>` +
+        `<span class="n${cr}"${bi >= 0 ? ` data-n="${bi + 1}"` : ''}></span><span class="t${cr}">${lb}${mgA}</span></div>`;
     } else {
       let c = '';
       let na = '';
@@ -230,7 +233,7 @@ export function itemsHtml(v, from, to) {
       out +=
         `<div class="r"${hAttr} data-r="${r}">` +
         `<span class="n${c}"${na ? ` data-n="${na}"` : ''}></span><span class="n${c}"${nb ? ` data-n="${nb}"` : ''}></span>` +
-        `<span class="t${c}">${body}${hk === undefined ? '' : '<span class="mgs">' + mg.revert + mg.accept + '</span>'}</span></div>`;
+        `<span class="t${c}">${body}${hk === undefined ? '' : '<span class="mgs">' + mgR + mgA + '</span>'}</span></div>`;
     }
   }
   return out;
