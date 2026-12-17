@@ -405,6 +405,12 @@ console.log('review regressions');
   await page.focus('#ta-a');
   await page.keyboard.press('Alt+ArrowDown');
   check('Alt+Arrow is left alone inside the editor', (await page.textContent('#st-pos')).startsWith('–'), await page.textContent('#st-pos'));
+  // Tab moves from the original text straight to the changed text
+  await page.focus('#ta-a');
+  await page.keyboard.press('Tab');
+  check('Tab in the original text focuses the changed text', (await page.evaluate(() => document.activeElement.id)) === 'ta-b');
+  await page.keyboard.press('Shift+Tab');
+  check('Shift+Tab from the changed text reaches its buttons', await page.evaluate(() => !!document.activeElement.closest('.ed[data-side="b"] .ed-h')));
   // merge with the keyboard: focus stays on a merge button, Ctrl+Z undoes
   await page.locator('#diff .mg[data-m="l"]').first().focus();
   await page.keyboard.press('Enter');

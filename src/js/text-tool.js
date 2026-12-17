@@ -559,6 +559,14 @@ function wireEditor(side) {
     saveDraftSoon();
     el.cnt[side].textContent = t('count', { l: fmt(ta.value ? ta.value.split('\n').length : 0), c: fmt(ta.value.length) });
   });
+  if (side === 'a') {
+    // Tab goes straight to the other text; the changed pane's buttons stay reachable with Shift+Tab from there.
+    ta.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      e.preventDefault();
+      el.ta.b.focus();
+    });
+  }
   pane.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
